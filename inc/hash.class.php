@@ -221,102 +221,132 @@ class PluginAccountsHash extends CommonDBTM {
       if (!$this->canView()) {
          return false;
       }
-      $dbu = new DbUtils();
-      $restrict = $dbu->getEntitiesRestrictCriteria("glpi_plugin_accounts_hashes",
-                                             '', '', $this->maybeRecursive());
 
-      if ($ID < 1
-          && $dbu->countElementsInTable("glpi_plugin_accounts_hashes", $restrict) > 0) {
-         echo "<div class='center red'>" .
-              __('WARNING : a encryption key already exist for this entity', 'accounts') . "</div></br>";
-      }
-      /*
-            if ($ID > 0) {
-               $this->check($ID, READ);
-            } else {
-               // Create item
-               $this->check(-1, READ);
-               $this->getEmpty();
-            }
-      */
-      $options['colspan'] = 1;
-
-      if ($options['update'] == 1) {
-         echo "<div class='center red'>"
-              . __('Warning : if you change used hash, the old accounts will use the old encryption key', 'accounts') .
-              "</font><br><br>";
-      }
-
-      $this->initForm($ID, $options);
-      $this->showFormHeader($options);
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td>" . __('Name') . "</td>";
-      echo "<td>";
-      Html::autocompletionTextField($this, "name");
-      echo "</td>";
-      echo "</tr>";
-
-      if ($ID < 1 || ($ID == 1 && $options['update'] == 1)) {
-         echo "<tr class='tab_bg_1'>";
-
-         echo "<td>" . __('Encryption key', 'accounts') . "</td>";
-         echo "<td>";
-         echo "<input type='text' name='aeskey' id='aeskey' value='' class='' autocomplete='off'>";
-         echo "&nbsp;<input type='button' id='generate_hash'" .
-              "value='" . __s('Generate hash with this encryption key', 'accounts') .
-              "' class='submit'>";
-         echo Html::scriptBlock("$(document).on('click', '#generate_hash', function(event) {
-            if ($('#aeskey').val() == '') {
-               alert('" . __('Please fill the encryption key', 'accounts') . "');
-               $('#hash').val('');
-            } else {
-               $('#hash').val(SHA256(SHA256($('#aeskey').val())));
-            }
-         });");
-         echo "</td>";
-         echo "</tr>";
-      }
-
-      echo "<tr class='tab_bg_1'>";
-      echo "<td>" . __('Hash', 'accounts') . "</td>";
-      echo "<td>";
-      echo "<input type='text' readonly='readonly' size='100' id='hash' name='hash' value='" . $this->fields["hash"] . "' autocomplete='off'>";
-      echo "</td>";
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-      echo "<td valign='top'>" . __('Comments') . "</td>";
-      echo "<td>";
-      echo "<textarea cols='75' rows='3' name='comment'>" . $this->fields["comment"] . "</textarea>";
-      echo "</td>";
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-      echo "<td colspan='2'>";
-      printf(__('Last update on %s'), Html::convDateTime($this->fields["date_mod"]));
-      echo "</td>";
-      echo "</tr>";
-
-      if ($ID < 1) {
-         echo "<tr class='tab_bg_1 '>";
-         echo "<td class='center red' colspan='2'>";
-         echo __('Please do not use special characters like / \ \' " & in encryption keys, or you cannot change it after.', 'accounts') . "</td>";
-         echo "</tr>";
-      }
-
-      if (!$options['update'] == 1) {
-         $this->showFormButtons($options);
+      if ($ID > 0) {
+         $this->getFromDB($ID);
       } else {
-         echo "</table>";
-         Html::closeForm();
+         $this->getEmpty();
+      }
+
+      $dbu = new DbUtils();
+      $restrict = $dbu->getEntitiesRestrictCriteria(
+         "glpi_plugin_accounts_hashes",
+         '', 
+         '', 
+         $this->maybeRecursive()
+      );
+
+      $hash_exists = false;
+      if ($ID < 1 && $dbu->countElementsInTable("glpi_plugin_accounts_hashes", $restrict) > 0) {
+         $hash_exists = true;
+      }
+
+      $is_update = isset($options['update']) && $options['update'] == 1;
+
+      if ($hash_exists) {
+         echo "<div class='alert alert-danger text-center mb-3'>";
+         echo __('WARNING : a encryption key already exist for this entity', 'accounts');
          echo "</div>";
       }
-      return true;
 
-   }
+      if ($is_update) {
+         echo "<div class='alert alert-warning text-center mb-3'>";
+         echo __('Warning : if you change used hash, the old accounts will use the old encryption key', 'accounts');
+         echo "</div>";
+      }
 
+      $form = [
+         'action' => $this->getFormURL(),
+         'itemtype' => self::class,
+         'content' => [
+            __('Encryption key', 'accounts') => [
+               'visible' => true,
+               'inputs' => [
+                  __('Name') => [
+                     'name' => 'name',
+                     'type' => 'text',
+                     'value' => $this->fields['name'] ?? '',
+                     'placeholder' => ''
+                  ],
+               ],
+            ]
+         ]
+      ];
+
+      if ($ID < 1 || ($ID == 1 && $is_update)) {
+         $form['content'][__('Encryption key', 'accounts')]['inputs'][__('Encryption key', 'accounts')] = [
+            'name' => 'aeskey',
+            'type' => 'text',
+            'value' => '',
+            'autocomplete' => 'off',
+            'after' => '<button type="button" id="generate_hash" class="btn btn-primary mt-2">' . 
+                       __('Generate hash with this encryption key', 'accounts') . '</button>',
+         ];
+      }
+
+      $form['content'][__('Encryption key', 'accounts')]['inputs'][__('Hash', 'accounts')] = [
+         'name' => 'hash',
+         'type' => 'text',
+         'value' => $this->fields['hash'] ?? '',
+         'readonly' => true,
+         'autocomplete' => 'off',
+      ];
+
+      $form['content'][__('Encryption key', 'accounts')]['inputs'][__('Comments')] = [
+         'name' => 'comment',
+         'type' => 'textarea',
+         'value' => $this->fields['comment'] ?? '',
+      ];
+
+      if ($ID > 0) {
+         $form['content'][__('Encryption key', 'accounts')]['inputs'][__('Last update')] = [
+            'content' => sprintf(__('Last update on %s'), Html::convDateTime($this->fields["date_mod"])),
+            'col_lg' => 12,
+         ];
+      }
+
+      if ($ID < 1) {
+         $form['content'][__('Encryption key', 'accounts')]['inputs'][__('Warning', 'accounts')] = [
+            'content' => '<div class="alert alert-warning text-center">' . 
+                         __('Please do not use special characters like / \\ \' " & in encryption keys, or you cannot change it after.', 'accounts') . 
+                         '</div>',
+            'col_lg' => 12,
+         ];
+      }
+
+      ob_start();
+      renderTwigForm($form, '', $this->fields);
+   
+      echo Html::scriptBlock("
+         \$(document).ready(function() {
+            // Fonction SHA256 native en JavaScript
+            async function sha256(message) {
+               const msgBuffer = new TextEncoder().encode(message);
+               const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+               const hashArray = Array.from(new Uint8Array(hashBuffer));
+               const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+               return hashHex;
+            }
+
+            \$(document).on('click', '#generate_hash', async function(event) {
+               event.preventDefault();
+               var aeskey = \$('input[name=\"aeskey\"]').val();
+               
+            if (aeskey === '') {
+               alert('" . __('Please fill the encryption key', 'accounts') . "');
+               \$('input[name=\"hash\"]').val('');
+            } else {
+               // Generate SHA256 hash twice
+               var hash1 = await sha256(aeskey);
+               var hash2 = await sha256(hash1);
+               \$('input[name=\"hash\"]').val(hash2);
+            }
+         });
+      });
+   ");
+
+   return true;
+}
    /**
     * @param $ID
     */

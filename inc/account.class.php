@@ -384,343 +384,370 @@ class PluginAccountsAccount extends CommonDBTM {
     *
     * @return bool
     */
-   public function showForm($ID, $options = []) {
-      global $CFG_GLPI;
-      if (!$this->canView()) {
-         return false;
-      }
-
-      $hashclass = new PluginAccountsHash();
-      $dbu       = new DbUtils();
-
-      $restrict = $dbu->getEntitiesRestrictCriteria("glpi_plugin_accounts_hashes", '', '', $hashclass->maybeRecursive());
-      if ($ID < 1 && $dbu->countElementsInTable("glpi_plugin_accounts_hashes", $restrict) == 0) {
-         echo "<div class='center'>" . __('There is no encryption key for this entity', 'accounts') . "<br><br>";
-         echo "<a href='" . Toolbox::getItemTypeSearchURL('PluginAccountsAccount') . "'>";
-         echo __('Back');
-         echo "</a></div>";
-         return false;
-      }
-      if ($ID != 0) {
-         // Create item
-         $this->check(-1, UPDATE);
-         $this->getEmpty();
-      }
-      $options["formoptions"] = "id = 'account_form'";
-      $this->initForm($ID, $options);
-      $this->showFormHeader($options);
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td>" . __('Name') . "</td>";
-      echo "<td>";
-      Html::autocompletionTextField($this, "name");
-      echo "</td>";
-
-      echo "<td>" . __('Status') . "</td><td>";
-      Dropdown::show('PluginAccountsAccountState',
-                     ['value' => $this->fields["plugin_accounts_accountstates_id"]]);
-      echo "</td>";
-
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td>" . __('Login') . "</td>";
-      echo "<td>";
-      Html::autocompletionTextField($this, "login");
-      echo "</td>";
-
-      echo "<td>" . __('Type') . "</td><td>";
-      Dropdown::show('PluginAccountsAccountType',
-                     ['value' => $this->fields["plugin_accounts_accounttypes_id"]]);
-      echo "</td>";
-
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-
-      //hash
-      $hash     = 0;
-      $hash_id  = 0;
-      $restrict = $dbu->getEntitiesRestrictCriteria("glpi_plugin_accounts_hashes", '',
-                                                    $this->getEntityID(), $hashclass->maybeRecursive());
-      $hashes   = $dbu->getAllDataFromTable("glpi_plugin_accounts_hashes", $restrict);
-      if (!empty($hashes)) {
-         foreach ($hashes as $hashe) {
-            $hash    = $hashe["hash"];
-            $hash_id = $hashe["id"];
-         }
-         $alert = '';
-      } else {
-         $alert = __('There is no encryption key for this entity', 'accounts');
-      }
-
-      $aeskey = new PluginAccountsAesKey();
-
-      //aeskey non enregistre
-      if ($hash) {
-         if (!$aeskey->getFromDBByHash($hash_id) || !$aeskey->fields["name"]) {
-            echo "<td>" . __('Encryption key', 'accounts') . "</div></td><td>";
-            echo "<input type='password' autocomplete='off' name='aeskey' id='aeskey'>";
-
-            echo Html::hidden('encrypted_password', ['value' => $this->fields["encrypted_password"],
-                                                     'id'    => 'encrypted_password']);
-            echo Html::hidden('good_hash', ['value' => $hash,
-                                            'id'    => 'good_hash']);
-            echo Html::hidden('wrong_key_locale', ['value' => __('Wrong encryption key', 'accounts'),
-                                                   'id'    => 'wrong_key_locale']);
-            if (!empty($ID) || $ID > 0) {
-               echo "&nbsp;<input type='submit' id='decrypte_link' name='decrypte' value='" . __s('Uncrypt & copy', 'accounts') . "'
-                        class='submit'>";
-            }
-            echo Html::scriptBlock("$('#aeskey').keypress(function(e) {
-                 switch(e.keyCode) { 
-                     case 13:
-                        if (!check_hash()) {
-                           var value = document.getElementById('wrong_key_locale').value;
-                           document.getElementById('wrong_key_locale_div').innerHTML = value;
-                        } else {
-                           document.getElementById('wrong_key_locale_div').innerHTML = '';
-                           decrypt_password();
-                        }
-                      return false;
-                      break;
-                 }
-               });");
-            echo "<div id='wrong_key_locale_div' style='color:red'></div>";
-            echo "</td>";
-         } else {
-            echo "<td></td><td>";
-            echo "</td>";
-         }
-      } else {
-         echo "<td>" . __('Encryption key', 'accounts') . "</div></td><td><div class='red'>";
-         echo $alert;
-         echo "</div></td>";
-      }
-      if (Session::getCurrentInterface() == 'central') {
-         echo "<td>" . __('Affected User', 'accounts') . "</td><td>";
-         if ($this->canCreate()) {
-            User::dropdown(['value'  => $this->fields["users_id"],
-                            'entity' => $this->fields["entities_id"],
-                            'right'  => 'all']);
-         } else {
-            echo $dbu->getUserName($this->fields["users_id"]);
-         }
-         echo "</td>";
-      } else {
-         echo "<td>" . __('Affected User', 'accounts') . "</td><td>";
-         echo $dbu->getUserName($this->fields["users_id"]);
-         echo "</td>";
-      }
-
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td>" . __('Password') . "</td>";
-
-      echo "<td>";
-      //aeskey enregistre
-      if (isset($hash_id)
-          && $aeskey->getFromDBByHash($hash_id)
-          && $aeskey->fields["name"]) {
-         echo Html::hidden('good_hash', ['value' => $hash,
-                                         'id'    => 'good_hash']);
-         echo Html::hidden('aeskey', ['value'        => $aeskey->fields["name"],
-                                      'id'           => 'aeskey',
-                                      'autocomplete' => 'off']);
-         echo Html::hidden('encrypted_password', ['value' => $this->fields["encrypted_password"],
-                                                  'id'    => 'encrypted_password']);
-         echo Html::hidden('wrong_key_locale', ['value' => __('Wrong encryption key', 'accounts'),
-                                                'id'    => 'wrong_key_locale']);
-         echo Html::scriptBlock("auto_decrypt();");
-      }
-      if (!empty($ID) || $ID > 0) {
-        echo "<span class='account_to_clipboard_wrapper'>";
-      }
-      echo "<input type='password' name='hidden_password' id='hidden_password' size='30' >";
-      if (!empty($ID) || $ID > 0) {
-        echo "</span>";
-      }
-      echo "<span toggle='#hidden_password' class='fas fa-fw fa-eye field-icon toggle-password'></span>";
-      echo "</td>";
-
-      echo Html::scriptBlock('$(".toggle-password").click(function() {
-                                 $(".toggle-password").toggleClass("fa-eye fa-eye-slash");
-                                 var input = $($(this).attr("toggle"));
-                                 if (input.attr("type") == "password") {
-                                     input.attr("type", "text");
-                                 } else {
-                                     input.attr("type", "password");
-                                 }
-                             });');
-      if (Session::getCurrentInterface() == 'central') {
-         echo "<td>" . __('Affected Group', 'accounts') . "</td><td>";
-         if (self::canCreate()) {
-            Dropdown::show('Group', ['value'     => $this->fields["groups_id"],
-                                     'condition' => ['is_itemgroup' => 1]]);
-         } else {
-            echo Dropdown::getDropdownName("glpi_groups", $this->fields["groups_id"]);
-         }
-         echo "</td>";
-      } else {
-         echo "<td>" . __('Affected Group', 'accounts') . ":	</td><td>";
-         echo Dropdown::getDropdownName("glpi_groups", $this->fields["groups_id"]);
-         echo "</td>";
-      }
-
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td>" . __('Creation date') . "</td>";
-      echo "<td>";
-      Html::showDateField("date_creation", ['value' => $this->fields["date_creation"]]);
-      echo "</td>";
-
-      echo "<td>" . __('Technician in charge of the hardware') . "</td>";
-      echo "<td>";
-      User::dropdown(['name'   => "users_id_tech",
-                      'value'  => $this->fields["users_id_tech"],
-                      'entity' => $this->fields["entities_id"],
-                      'right'  => 'interface']);
-      echo "</td>";
-
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td>" . __('Expiration date') . "&nbsp;";
-      Html::showToolTip(nl2br(__('Empty for infinite', 'accounts')));
-      echo "</td>";
-      echo "<td>";
-      Html::showDateField("date_expiration", ['value' => $this->fields["date_expiration"]]);
-      echo "</td>";
-
-      echo "<td>" . __('Group in charge of the hardware') . "</td><td>";
-      Group::dropdown(['name'      => 'groups_id_tech',
-                       'value'     => $this->fields['groups_id_tech'],
-                       'condition' => ['is_assign' => 1]]);
-      echo "</td>";
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td>" . __('Others') . "</td>";
-      echo "<td>";
-      Html::autocompletionTextField($this, "others");
-      echo "</td>";
-
-      echo "<td>" . __('Location') . "</td><td>";
-      Location::dropdown(['value'  => $this->fields["locations_id"],
-                          'entity' => $this->fields["entities_id"]]);
-      echo "</td>";
-
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td colspan = '4'>";
-      echo "<table cellpadding='2' cellspacing='2' border='0'><tr><td>";
-      echo __('Comments') . "</td></tr>";
-      echo "<tr><td class='center'>";
-      echo "<textarea cols='125' rows='3' name='comment'>" . $this->fields["comment"] . "</textarea>";
-      echo "</td></tr></table>";
-      echo "</td>";
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-      echo "<td>" . __('Associable to a ticket') . "</td><td>";
-      Dropdown::showYesNo('is_helpdesk_visible', $this->fields['is_helpdesk_visible']);
-      echo "</td>";
-      echo "<td colspan='2'>";
-      echo "</td>";
-
-      echo "</tr>";
-
-      if (self::canCreate()) {
-         if (empty($ID) || $ID < 0) {
-
-            echo "<tr>";
-            echo "<td class='tab_bg_2 top' colspan='4'>";
-            echo "<div align='center'>";
-            echo "<input type='submit' name='add' id='account_add' value='" . _sx('button', 'Add') . "' class='submit'>";
-            echo "</div>";
-            echo Html::scriptBlock("$('#account_form').submit(function(event){
-               if ($('#hidden_password').val() == '' || $('#aeskey').val() == '') {
-                  alert('" . __('You have not filled the password and encryption key', 'accounts') . "');
-                  return false;
-               };
-               if (!check_hash()) {
-                  alert('" . __('Wrong encryption key', 'accounts') . "');
-                  return false;
-               } else {
-                  encrypt_password();
-               }
-            });");
-            echo "</td>";
-            echo "</tr>";
-
-         } else {
-
-            echo "<tr>";
-            echo "<td class='tab_bg_2'  colspan='4 top'><div align='center'>";
-            echo Html::hidden('id', ['value' => $ID]);
-            echo "<input type='submit' name='update' id='account_update' value=\"" . _sx('button', 'Save') . "\" class='submit' >";
-            echo Html::scriptBlock("$('#account_form').submit(function(event){
-               if ($('#hidden_password').val() == '' || $('#aeskey').val() == '') {
-                  alert('" . __('Password will not be modified', 'accounts') . "');
-               } else if (!check_hash()) {
-                  alert('" . __('Wrong encryption key', 'accounts') . "');
-                  return false;
-               } else {
-                  encrypt_password();
-               }
-            });");
-
-            if ($this->fields["is_deleted"] == '0') {
-               echo "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<input type='submit' name='delete' value=\"" . _sx('button', 'Put in trashbin') . "\" class='submit'></div>";
-            } else {
-               echo "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<input type='submit' name='restore' value=\"" . _sx('button', 'Restore') . "\" class='submit'>";
-               echo "&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<input type='submit' name='purge' value=\"" . _sx('button', 'Delete permanently') . "\" class='submit'></div>";
-            }
-
-            echo "</td>";
-            echo "</tr>";
-
-         }
-      }
-      $options['canedit'] = false;
-
-      $options['candel'] = false;
-
-      if (empty($ID)) {
-         echo "<table class='tab_cadre'>
-               <tbody>
-               <tr class='tab_bg_1 center'><th colspan ='2'>" . __s('Generate password', 'accounts') . "</th></tr>
-               <tr class='tab_bg_1'><td><input type=\"checkbox\" checked id=\"char-0\" /></td><td><label for=\"char-0\"> " . __("Numbers", "accounts") . " <small>(0123456789)</small></label></td></tr>
-               <tr class='tab_bg_1'><td><input type=\"checkbox\" checked id=\"char-1\" /></td><td><label for=\"char-1\"> " . __("Lowercase", "accounts") . " <small>(abcdefghijklmnopqrstuvwxyz)</small></label></td></tr>
-               <tr class='tab_bg_1'><td><input type=\"checkbox\" checked id=\"char-2\" /></td><td><label for=\"char-2\"> " . __("Uppercase", "accounts") . " <small>(ABCDEFGHIJKLMNOPQRSTUVWXYZ)</small></label></td></tr>
-               <tr class='tab_bg_1'><td><input type=\"checkbox\" id=\"char-3\" /></td><td><label for=\"char-3\"> " . __("Special characters", "accounts") . " <small>(!\"#$%&amp;'()*+,-./:;&lt;=&gt;?@[\]^_`{|}~)</small></label></td></tr>
-               <tr class='tab_bg_1'>
-                        <td><label for='length'>" . __("Length", "accounts") . "</label></td>
-                        <td><input type='number' min='1' value='8' step='1' id='length' style='width:4em'  /> " . __(" characters", "accounts") . "</td>
-                     </tr>
-               <tr id='fakeupdate'></tr>
-               <tr class='tab_bg_2 center'><td colspan='2'>&nbsp;<input type='button' id='generatePass' name='generatePass' class='submit' style='background-color: #fec95c;color: #4b2f03;border: 2px solid #4b2f03;padding: 5px;' value='" . __s('Generate', 'accounts') . "'
-                     class='submit'></td></tr>
-               </tbody>
-               </table>";
-         Ajax::updateItemOnEvent("generatePass", "fakeupdate", $CFG_GLPI["root_doc"] . "/plugins/accounts/ajax/generatepassword.php", ["password" => 1], ["click"]);
-      }
-
-
-      $this->showFormButtons($options);
-      Html::closeForm();
-
-      return true;
+public function showForm($ID, $options = []) {
+   global $CFG_GLPI;
+   
+   if (!$this->canView()) {
+      return false;
    }
+
+   if ($ID > 0) {
+      $this->getFromDB($ID);
+   } else {
+      $this->getEmpty();
+   }
+
+   $hashclass = new PluginAccountsHash();
+   $dbu = new DbUtils();
+
+   $restrict = $dbu->getEntitiesRestrictCriteria(
+      "glpi_plugin_accounts_hashes", 
+      '', 
+      '', 
+      $hashclass->maybeRecursive()
+   );
+   
+   if ($ID < 1 && $dbu->countElementsInTable("glpi_plugin_accounts_hashes", $restrict) == 0) {
+      echo "<div class='center'>" . __('There is no encryption key for this entity', 'accounts') . "<br><br>";
+      echo "<a href='" . Toolbox::getItemTypeSearchURL('PluginAccountsAccount') . "'>";
+      echo __('Back');
+      echo "</a></div>";
+      return false;
+   }
+
+   $hash = 0;
+   $hash_id = 0;
+   $alert = '';
+   $restrict = $dbu->getEntitiesRestrictCriteria(
+      "glpi_plugin_accounts_hashes",
+      '',
+      $this->getEntityID(),
+      $hashclass->maybeRecursive()
+   );
+   $hashes = $dbu->getAllDataFromTable("glpi_plugin_accounts_hashes", $restrict);
+   
+   if (!empty($hashes)) {
+      foreach ($hashes as $hashe) {
+         $hash = $hashe["hash"];
+         $hash_id = $hashe["id"];
+      }
+   } else {
+      $alert = __('There is no encryption key for this entity', 'accounts');
+   }
+
+   $aeskey = new PluginAccountsAesKey();
+   $aeskey_stored = false;
+   
+   if ($hash && $aeskey->getFromDBByHash($hash_id) && !empty($aeskey->fields["name"])) {
+      $aeskey_stored = true;
+   }
+
+   $is_central = Session::getCurrentInterface() == 'central';
+
+   $form = [
+      'action' => $this->getFormURL(),
+      'itemtype' => self::class,
+      'content' => [
+         __('Account Information', 'accounts') => [
+            'visible' => true,
+            'inputs' => [
+               __('Name') => [
+                  'name' => 'name',
+                  'type' => 'text',
+                  'value' => $this->fields['name'] ?? '',
+               ],
+               __('Login') => [
+                  'name' => 'login',
+                  'type' => 'text',
+                  'value' => $this->fields['login'] ?? '',
+               ],
+               __('Status') => [
+                  'name' => 'plugin_accounts_accountstates_id',
+                  'type' => 'select',
+                  'itemtype' => 'PluginAccountsAccountState',
+                  'value' => $this->fields['plugin_accounts_accountstates_id'] ?? '',
+                  'actions' => getItemActionButtons(['info', 'add'], "PluginAccountsAccountState"),
+               ],
+               __('Type') => [
+                  'name' => 'plugin_accounts_accounttypes_id',
+                  'type' => 'select',
+                  'itemtype' => 'PluginAccountsAccountType',
+                  'value' => $this->fields['plugin_accounts_accounttypes_id'] ?? '',
+                  'actions' => getItemActionButtons(['info', 'add'], "PluginAccountsAccountType"),
+               ],
+            ],
+         ],
+         __('Security', 'accounts') => [
+            'visible' => true,
+            'inputs' => [],
+         ],
+         __('Assignment', 'accounts') => [
+            'visible' => true,
+            'inputs' => [
+               __('Affected User', 'accounts') => [
+                  'name' => 'users_id',
+                  'type' => 'select',
+                  'itemtype' => User::class,
+                  'value' => $this->fields['users_id'] ?? '',
+                  'actions' => getItemActionButtons(['info'], "User"),
+               ],
+               __('Technician in charge of the hardware') => [
+                  'name' => 'users_id_tech',
+                  'type' => 'select',
+                  'values' => getOptionsForUsers('interface', ['entities_id' => $this->fields['entities_id']]),
+                  'value' => $this->fields['users_id_tech'] ?? '',
+                  'actions' => getItemActionButtons(['info'], "User"),
+               ],
+            ],
+         ],
+         __('Dates', 'accounts') => [
+            'visible' => true,
+            'inputs' => [
+               __('Creation date') => [
+                  'name' => 'date_creation',
+                  'type' => 'datetime-local',
+                  'value' => $this->fields['date_creation'] ?? '',
+               ],
+               __('Expiration date') . ' ' . Html::showToolTip(nl2br(__('Empty for infinite', 'accounts')), ['display' => false]) => [
+                  'name' => 'date_expiration',
+                  'type' => 'datetime-local',
+                  'value' => $this->fields['date_expiration'] ?? '',
+               ],
+            ],
+         ],
+         __('Additional Information', 'accounts') => [
+            'visible' => true,
+            'inputs' => [
+               __('Others') => [
+                  'name' => 'others',
+                  'type' => 'text',
+                  'value' => $this->fields['others'] ?? '',
+               ],
+               __('Location') => [
+                  'name' => 'locations_id',
+                  'type' => 'select',
+                  'itemtype' => Location::class,
+                  'value' => $this->fields['locations_id'] ?? '',
+                  'actions' => getItemActionButtons(['info', 'add'], "Location"),
+               ],
+               __('Comments') => [
+                  'name' => 'comment',
+                  'type' => 'textarea',
+                  'value' => $this->fields['comment'] ?? '',
+                  'col_lg' => 12,
+               ],
+               __('Associable to a ticket') => [
+                  'name' => 'is_helpdesk_visible',
+                  'type' => 'checkbox',
+                  'value' => $this->fields['is_helpdesk_visible'] ?? 0,
+               ],
+            ],
+         ],
+      ]
+   ];
+
+   if ($is_central) {
+      $form['content'][__('Assignment', 'accounts')]['inputs'][__('Affected Group', 'accounts')] = [
+         'name' => 'groups_id',
+         'type' => 'select',
+         'itemtype' => Group::class,
+         'conditions' => ['is_itemgroup' => 1],
+         'value' => $this->fields['groups_id'] ?? '',
+         'actions' => getItemActionButtons(['info', 'add'], "Group"),
+      ];
+
+      $form['content'][__('Assignment', 'accounts')]['inputs'][__('Group in charge of the hardware')] = [
+         'name' => 'groups_id_tech',
+         'type' => 'select',
+         'itemtype' => Group::class,
+         'conditions' => ['is_assign' => 1],
+         'value' => $this->fields['groups_id_tech'] ?? '',
+         'actions' => getItemActionButtons(['info', 'add'], "Group"),
+      ];
+   }
+
+   if (!$aeskey_stored) {
+      $form['content'][__('Security', 'accounts')]['inputs'][__('Encryption key', 'accounts')] = [
+         'name' => 'aeskey',
+         'type' => 'password',
+         'value' => '',
+         'autocomplete' => 'off',
+         'canSee' => false,
+         'after' => ($ID > 0 ? '<button type="button" id="decrypte_link" class="btn btn-sm btn-secondary">' . 
+                    __('Uncrypt & copy', 'accounts') . '</button>' : ''),
+      ];
+   }
+
+   $form['content'][__('Security', 'accounts')]['inputs'][__('Password')] = [
+      'name' => 'hidden_password',
+      'type' => 'password',
+      'value' => '',
+      'canSee' => true,
+   ];
+
+   $form['content'][__('Security', 'accounts')]['inputs']['__hidden_fields__'] = [
+      'content' => Html::hidden('encrypted_password', [
+         'value' => $this->fields["encrypted_password"] ?? '',
+         'id' => 'encrypted_password'
+      ]) .
+      Html::hidden('good_hash', [
+         'value' => $hash,
+         'id' => 'good_hash'
+      ]) .
+      Html::hidden('wrong_key_locale', [
+         'value' => __('Wrong encryption key', 'accounts'),
+         'id' => 'wrong_key_locale'
+      ]) .
+      ($aeskey_stored ? Html::hidden('aeskey', [
+         'value' => $aeskey->fields["name"],
+         'id' => 'aeskey',
+         'autocomplete' => 'off'
+      ]) : ''),
+      'col_lg' => 12,
+   ];
+
+   ob_start();
+   renderTwigForm($form, '', $this->fields);
+
+   echo Html::scriptBlock("
+   \$(document).ready(function() {
+      // Fonction SHA256
+      async function sha256(message) {
+         const msgBuffer = new TextEncoder().encode(message);
+         const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+         const hashArray = Array.from(new Uint8Array(hashBuffer));
+         return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+
+      // Vérifier le hash
+      async function check_hash() {
+         const aeskey = \$('#aeskey').val();
+         const good_hash = \$('#good_hash').val();
+         if (!aeskey || !good_hash) return false;
+         
+         const hash1 = await sha256(aeskey);
+         const hash2 = await sha256(hash1);
+         return hash2 === good_hash;
+      }
+
+      // Chiffrer le mot de passe (utiliser votre fonction AES existante)
+      function encrypt_password() {
+         const password = \$('#hidden_password').val();
+         const aeskey = \$('#aeskey').val();
+         if (password && aeskey) {
+            // Appel à votre fonction de chiffrement AES
+            // À adapter selon votre implémentation
+            const encrypted = encryptAES(password, aeskey);
+            \$('#encrypted_password').val(encrypted);
+         }
+      }
+
+      // Déchiffrer le mot de passe
+      function decrypt_password() {
+         const encrypted = \$('#encrypted_password').val();
+         const aeskey = \$('#aeskey').val();
+         if (encrypted && aeskey) {
+            // Appel à votre fonction de déchiffrement AES
+            const decrypted = decryptAES(encrypted, aeskey);
+            \$('#hidden_password').val(decrypted);
+         }
+      }
+
+      // Auto-déchiffrement si clé stockée
+      " . ($aeskey_stored ? "
+      async function auto_decrypt() {
+         if (await check_hash()) {
+            decrypt_password();
+         }
+      }
+      auto_decrypt();
+      " : "") . "
+
+      // Gestion de la touche Enter sur le champ aeskey
+      \$('#aeskey').keypress(async function(e) {
+         if (e.keyCode === 13) {
+            if (!(await check_hash())) {
+               \$('#wrong_key_locale_div').html(\$('#wrong_key_locale').val()).css('color', 'red');
+            } else {
+               \$('#wrong_key_locale_div').html('');
+               decrypt_password();
+            }
+            return false;
+         }
+      });
+
+      // Bouton déchiffrer
+      \$('#decrypte_link').click(async function() {
+         if (await check_hash()) {
+            decrypt_password();
+            // Copier dans le presse-papier
+            const password = \$('#hidden_password').val();
+            navigator.clipboard.writeText(password);
+         } else {
+            alert('" . __('Wrong encryption key', 'accounts') . "');
+         }
+      });
+
+      // Validation du formulaire
+      \$('form').submit(async function(e) {
+         const password = \$('#hidden_password').val();
+         const aeskey = \$('#aeskey').val();
+         
+         " . ($ID < 1 ? "
+         if (!password || !aeskey) {
+            alert('" . __('You have not filled the password and encryption key', 'accounts') . "');
+            return false;
+         }
+         " : "
+         if (password && aeskey) {
+         ") . "
+            if (!(await check_hash())) {
+               alert('" . __('Wrong encryption key', 'accounts') . "');
+               return false;
+            } else {
+               encrypt_password();
+            }
+         " . ($ID >= 1 ? "
+         } else if (!password && !aeskey) {
+            // OK - pas de modification du mot de passe
+         } else {
+            alert('" . __('Password will not be modified', 'accounts') . "');
+         }
+         " : "") . "
+      });
+   });
+   ");
+
+   if ($ID < 1) {
+      echo "<div class='mt-3'>";
+      echo "<table class='tab_cadre'>
+            <tbody>
+            <tr class='tab_bg_1 center'><th colspan='2'>" . __('Generate password', 'accounts') . "</th></tr>
+            <tr class='tab_bg_1'><td><input type='checkbox' checked id='char-0' /></td><td><label for='char-0'> " . __("Numbers", "accounts") . " <small>(0123456789)</small></label></td></tr>
+            <tr class='tab_bg_1'><td><input type='checkbox' checked id='char-1' /></td><td><label for='char-1'> " . __("Lowercase", "accounts") . " <small>(abcdefghijklmnopqrstuvwxyz)</small></label></td></tr>
+            <tr class='tab_bg_1'><td><input type='checkbox' checked id='char-2' /></td><td><label for='char-2'> " . __("Uppercase", "accounts") . " <small>(ABCDEFGHIJKLMNOPQRSTUVWXYZ)</small></label></td></tr>
+            <tr class='tab_bg_1'><td><input type='checkbox' id='char-3' /></td><td><label for='char-3'> " . __("Special characters", "accounts") . " <small>(!\"#\$%&amp;'()*+,-./:;&lt;=&gt;?@[\]^_`{|}~)</small></label></td></tr>
+            <tr class='tab_bg_1'>
+               <td><label for='length'>" . __("Length", "accounts") . "</label></td>
+               <td><input type='number' min='1' value='8' step='1' id='length' style='width:4em' /> " . __(" characters", "accounts") . "</td>
+            </tr>
+            <tr id='fakeupdate'></tr>
+            <tr class='tab_bg_2 center'><td colspan='2'><button type='button' id='generatePass' class='btn btn-warning'>" . __('Generate', 'accounts') . "</button></td></tr>
+            </tbody>
+            </table>";
+      echo "</div>";
+
+      Ajax::updateItemOnEvent(
+         "generatePass",
+         "fakeupdate",
+         $CFG_GLPI["root_doc"] . "/plugins/accounts/ajax/generatepassword.php",
+         ["password" => 1],
+         ["click"]
+      );
+   }
+
+   return true;
+}
 
    /**
     * Make a select box for link accounts
